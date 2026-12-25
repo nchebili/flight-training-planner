@@ -1,16 +1,19 @@
-package main
+package httpapi
 
 import (
 	"encoding/json"
+	"github.com/nchebili/flight-training-planner/internal/planner"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestHealth(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/health", nil)
 	w := httptest.NewRecorder()
-	routes().ServeHTTP(w, r)
+	testHandler(t).ServeHTTP(w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
 	}
@@ -28,8 +31,19 @@ func TestHealth(t *testing.T) {
 
 func TestHealthRejectsPost(t *testing.T) {
 	w := httptest.NewRecorder()
-	routes().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/health", nil))
+	testHandler(t).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/health", nil))
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want %d", w.Code, http.StatusMethodNotAllowed)
 	}
+}
+
+func testHandler(t *testing.T) http.Handler {
+	t.Helper()
+	store, err := planner.OpenFileStore(filepath.Join(t.TempDir(), "planner.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(store, func() time.Time {
+		return time.Date(2027, 1, 4, 16, 0, 0, 0, time.UTC)
+	})
 }

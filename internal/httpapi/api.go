@@ -1,0 +1,162 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"time"
+
+	"github.com/nchebili/flight-training-planner/internal/planner"
+)
+
+const maxBodyBytes = 16 << 20
+
+type API struct {
+	store *planner.FileStore
+	now   func() time.Time
+}
+
+func New(store *planner.FileStore, clock func() time.Time) http.Handler {
+	a := &API{store: store, now: clock}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("GET /api/state", a.getState)
+	mux.HandleFunc("PUT /api/state", a.putState)
+	mux.HandleFunc("GET /api/plan", a.getPlan)
+	mux.HandleFunc("POST /api/log", a.logStudy)
+	return mux
+}
+
+func (a *API) getState(w http.ResponseWriter, r *http.Request) {
+	state, err := a.store.Load()
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (a *API) putState(w http.ResponseWriter, r *http.Request) {
+	var state planner.State
+	if !decodeJSON(w, r, &state) {
+		return
+	}
+	if err := state.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := a.store.Replace(state); err != nil {
+		storageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (a *API) getPlan(w http.ResponseWriter, r *http.Request) {
+	state, err := a.store.Load()
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	plan, err := planner.Schedule(state, a.now())
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+
+var errConflict = errors.New("study record already exists")
+
+type invalidRecord struct{ message string }
+
+func (e invalidRecord) Error() string { return e.message }
+
+func (a *API) logStudy(w http.ResponseWriter, r *http.Request) {
+	var record planner.StudyLog
+	if !decodeJSON(w, r, &record) {
+		return
+	}
+	if record.StudiedAt.After(a.now()) {
+		writeError(w, http.StatusBadRequest, "study time cannot be in the future")
+		return
+	}
+	updated, err := a.store.Update(func(state *planner.State) error {
+		for _, existing := range state.Log {
+			if existing.ID == record.ID {
+				if existing.TopicID == record.TopicID && existing.Minutes == record.Minutes && existing.StudiedAt.Equal(record.StudiedAt) {
+					return nil // Safe retry of the same request.
+				}
+				return errConflict
+			}
+		}
+		state.Log = append(state.Log, record)
+		if err := state.Validate(); err != nil {
+			return invalidRecord{err.Error()}
+		}
+		return nil
+	})
+	if errors.Is(err, errConflict) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	var bad invalidRecord
+	if errors.As(err, &bad) {
+		writeError(w, http.StatusBadRequest, bad.Error())
+		return
+	}
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dest any) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dest); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request is too large")
+		} else {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		}
+		return false
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "request must contain exactly one JSON value")
+		return false
+	}
+	return true
+}
+
+func storageError(w http.ResponseWriter, err error) {
+	// Do not reveal file paths or state contents to clients.
+	log.Printf("planner state operation failed: %v", err)
+	writeError(w, http.StatusInternalServerError, "could not read or save planner state")
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}

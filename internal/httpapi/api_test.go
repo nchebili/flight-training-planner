@@ -1,0 +1,79 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/nchebili/flight-training-planner/internal/planner"
+)
+
+func request(t *testing.T, h http.Handler, method, path string, body any, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	var raw []byte
+	if body != nil {
+		var err error
+		raw, err = json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := httptest.NewRequest(method, path, bytes.NewReader(raw))
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != want {
+		t.Fatalf("%s %s: status %d, want %d, body %s", method, path, w.Code, want, w.Body.String())
+	}
+	return w
+}
+
+func TestPlannerRoundTrip(t *testing.T) {
+	h := testHandler(t)
+	w := request(t, h, "GET", "/api/state", nil, http.StatusOK)
+	var state planner.State
+	if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	state.Topics = []planner.Topic{{ID: "a", Title: "Weather", Minutes: 60}}
+	request(t, h, "PUT", "/api/state", state, http.StatusOK)
+	w = request(t, h, "GET", "/api/plan", nil, http.StatusOK)
+	var plan planner.Plan
+	if err := json.Unmarshal(w.Body.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Sessions) != 2 {
+		t.Fatalf("unexpected sessions: %+v", plan)
+	}
+	record := planner.StudyLog{ID: "log", TopicID: "a", Minutes: 45, StudiedAt: time.Date(2027, 1, 4, 15, 0, 0, 0, time.UTC)}
+	request(t, h, "POST", "/api/log", record, http.StatusOK)
+	request(t, h, "POST", "/api/log", record, http.StatusOK)
+	w = request(t, h, "GET", "/api/plan", nil, http.StatusOK)
+	if err := json.Unmarshal(w.Body.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Sessions) != 1 || plan.Sessions[0].End.Sub(plan.Sessions[0].Start) != 15*time.Minute {
+		t.Fatalf("plan did not retain progress or double-counted retry: %+v", plan)
+	}
+	record.Minutes++
+	request(t, h, "POST", "/api/log", record, http.StatusConflict)
+}
+
+func TestInvalidStateRejected(t *testing.T) {
+	h := testHandler(t)
+	s := planner.DefaultState()
+	s.Preferences.Timezone = "bad"
+	request(t, h, "PUT", "/api/state", s, http.StatusBadRequest)
+	request(t, h, "POST", "/api/log", planner.StudyLog{}, http.StatusBadRequest)
+}
+
+func TestJSONContentTypeAndUnknownFields(t *testing.T) {
+	h := testHandler(t)
+	request(t, h, "PUT", "/api/state", nil, http.StatusUnsupportedMediaType)
+	request(t, h, "PUT", "/api/state", map[string]string{"unexpected": "field"}, http.StatusBadRequest)
+}
