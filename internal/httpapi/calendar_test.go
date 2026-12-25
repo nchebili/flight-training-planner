@@ -126,3 +126,36 @@ func TestGoogleSyncRejectsStaleHorizon(t *testing.T) {
 		t.Fatalf("stale refresh altered availability: %+v, %v", state.Busy, err)
 	}
 }
+
+func TestICSImportPreservesOtherCalendarSources(t *testing.T) {
+	store, err := planner.OpenFileStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2027, 1, 4, 16, 0, 0, 0, time.UTC)
+	state := planner.DefaultState()
+	state.Busy = []planner.BusyInterval{
+		{Start: now.Add(time.Hour), End: now.Add(2 * time.Hour), Source: calendar.GoogleSource},
+		{Start: now.Add(3 * time.Hour), End: now.Add(4 * time.Hour), Source: calendar.ICSSource},
+	}
+	if err := store.Replace(state); err != nil {
+		t.Fatal(err)
+	}
+	h := NewWithCalendar(store, func() time.Time { return now }, nil)
+	body := map[string]string{"ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20270104T180000Z\r\nDTEND:20270104T190000Z\r\nSUMMARY:Private details\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"}
+	request(t, h, "POST", "/api/calendar/ics", body, http.StatusOK)
+	saved, err := store.Load()
+	if err != nil || len(saved.Busy) != 2 || saved.Busy[0].Source != calendar.GoogleSource || saved.Busy[1].Source != calendar.ICSSource || !saved.Busy[1].Start.Equal(now.Add(2*time.Hour)) {
+		t.Fatalf("bad import %+v %v", saved.Busy, err)
+	}
+	data, _ := json.Marshal(saved)
+	if strings.Contains(string(data), "Private details") {
+		t.Fatal("private calendar metadata persisted")
+	}
+	request(t, h, "POST", "/api/calendar/ics", map[string]string{"ics": "bad"}, http.StatusBadRequest)
+	after, err := store.Load()
+	afterData, _ := json.Marshal(after)
+	if err != nil || string(afterData) != string(data) {
+		t.Fatal("bad import changed availability")
+	}
+}

@@ -39,6 +39,7 @@ func NewWithCalendar(store *planner.FileStore, clock func() time.Time, provider 
 	mux.HandleFunc("POST /api/log", a.logStudy)
 	mux.HandleFunc("POST /api/deferrals", a.deferSession)
 	mux.HandleFunc("POST /api/calendar/google", a.syncGoogleCalendar)
+	mux.HandleFunc("POST /api/calendar/ics", a.importICS)
 	return mux
 }
 

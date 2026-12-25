@@ -34,3 +34,12 @@ stores the access token. Imported Google busy blocks are replaced only after an
 entire successful refresh; manually entered busy blocks and study progress are
 preserved. The local API has no authentication; do not expose it publicly.
 OAuth consent and obtaining a token are not yet handled by the dashboard.
+
+For an offline calendar import, send `POST /api/calendar/ics` with JSON
+`{"ics":"<contents of an .ics file>"}`. A successful import replaces the
+previous file snapshot, preserving Google and manual blocks. The importer
+handles ordinary all-day events, recurring daily/weekly/monthly/yearly events,
+EXDATE/RDATE, individual amendments and cancellations. It uses IANA timezones
+(or the planner timezone for floating times), and rejects unsupported recurrence
+ranges, custom timezone identifiers and invalid files without clearing existing
+availability. Only busy timestamps are saved, not event titles or attendees.
