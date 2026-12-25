@@ -77,3 +77,28 @@ func TestJSONContentTypeAndUnknownFields(t *testing.T) {
 	request(t, h, "PUT", "/api/state", nil, http.StatusUnsupportedMediaType)
 	request(t, h, "PUT", "/api/state", map[string]string{"unexpected": "field"}, http.StatusBadRequest)
 }
+
+func TestDeferSessionAPI(t *testing.T) {
+	h := testHandler(t)
+	state := planner.DefaultState()
+	state.Topics = []planner.Topic{{ID: "weather", Title: "Weather", Minutes: 90}}
+	request(t, h, "PUT", "/api/state", state, http.StatusOK)
+	w := request(t, h, "GET", "/api/plan", nil, http.StatusOK)
+	var first planner.Plan
+	if err := json.Unmarshal(w.Body.Bytes(), &first); err != nil || len(first.Sessions) == 0 {
+		t.Fatalf("missing initial plan: %v, %+v", err, first)
+	}
+	block := first.Sessions[0]
+	d := planner.Deferral{SessionID: block.ID, TopicID: block.TopicID, Start: block.Start, End: block.End, Reason: "reschedule"}
+	w = request(t, h, "POST", "/api/deferrals", d, http.StatusOK)
+	var next planner.Plan
+	if err := json.Unmarshal(w.Body.Bytes(), &next); err != nil || len(next.Sessions) == 0 {
+		t.Fatalf("missing new plan: %v, %+v", err, next)
+	}
+	if next.Sessions[0].Start.Before(block.End) {
+		t.Fatal("deferred block returned in new plan")
+	}
+	request(t, h, "POST", "/api/deferrals", d, http.StatusOK)
+	d.SessionID = "invalid"
+	request(t, h, "POST", "/api/deferrals", d, http.StatusBadRequest)
+}

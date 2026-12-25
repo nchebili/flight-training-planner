@@ -160,3 +160,42 @@ func TestScheduleReturnsStudyTimezoneAfterCalendarConflict(t *testing.T) {
 		t.Fatalf("expected local zone: %+v", plan.Sessions)
 	}
 }
+
+func TestRescheduledSessionMovesWithoutLosingProgress(t *testing.T) {
+	s, now := fixture(t)
+	s.Topics = []Topic{{ID: "a", Title: "Weather", Minutes: 90}}
+	first, err := Schedule(s, now)
+	if err != nil || len(first.Sessions) != 2 {
+		t.Fatalf("expected initial plan: %+v, %v", first, err)
+	}
+	block := first.Sessions[0]
+	s.Deferrals = []Deferral{{SessionID: block.ID, TopicID: block.TopicID, Start: block.Start, End: block.End, Reason: "reschedule"}}
+	next, err := Schedule(s, now)
+	if err != nil || len(next.Sessions) != 2 || len(next.Unscheduled) != 0 {
+		t.Fatalf("expected replanned sessions: %+v, %v", next, err)
+	}
+	if next.Sessions[0].Start.Before(block.End) {
+		t.Fatal("study was placed back in deferred time")
+	}
+	if s.RemainingMinutes()["a"] != 90 {
+		t.Fatal("deferral was counted as completed study")
+	}
+}
+
+func TestMissedSessionRollsForward(t *testing.T) {
+	s, now := fixture(t)
+	s.Topics = []Topic{{ID: "a", Title: "Weather", Minutes: 70}}
+	first, err := Schedule(s, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missed := first.Sessions[0]
+	s.Deferrals = []Deferral{{SessionID: missed.ID, TopicID: missed.TopicID, Start: missed.Start, End: missed.End, Reason: "missed"}}
+	next, err := Schedule(s, missed.End.Add(time.Minute))
+	if err != nil || len(next.Sessions) != 2 {
+		t.Fatalf("could not recover missed block: %+v, %v", next, err)
+	}
+	if !next.Sessions[0].Start.After(missed.End) {
+		t.Fatal("missed time reused")
+	}
+}

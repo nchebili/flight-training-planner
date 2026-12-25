@@ -46,11 +46,22 @@ type BusyInterval struct {
 	Source string    `json:"source,omitempty"`
 }
 
+// Deferral records a missed or intentionally moved study block.
+// Only actual completed minutes reduce a topic's remaining work.
+type Deferral struct {
+	SessionID string    `json:"sessionId"`
+	TopicID   string    `json:"topicId"`
+	Start     time.Time `json:"start"`
+	End       time.Time `json:"end"`
+	Reason    string    `json:"reason"`
+}
+
 type State struct {
 	Topics      []Topic        `json:"topics"`
 	Log         []StudyLog     `json:"log"`
 	Preferences Preferences    `json:"preferences"`
 	Busy        []BusyInterval `json:"busy"`
+	Deferrals   []Deferral     `json:"deferrals,omitempty"`
 }
 
 func DefaultState() State {
@@ -165,6 +176,19 @@ func (s State) Validate() error {
 		}
 		logIDs[record.ID] = true
 	}
+	deferredIDs := map[string]bool{}
+	for _, d := range s.Deferrals {
+		if _, ok := topics[d.TopicID]; !ok {
+			return fmt.Errorf("deferral references missing topic %q", d.TopicID)
+		}
+		if err := d.Validate(); err != nil {
+			return err
+		}
+		if deferredIDs[d.SessionID] {
+			return fmt.Errorf("duplicate deferral %q", d.SessionID)
+		}
+		deferredIDs[d.SessionID] = true
+	}
 	for _, b := range s.Busy {
 		if b.Start.IsZero() || !b.End.After(b.Start) {
 			return fmt.Errorf("busy interval requires an end after its start")
@@ -184,4 +208,14 @@ func (s State) RemainingMinutes() map[string]int {
 		}
 	}
 	return remaining
+}
+
+func (d Deferral) Validate() error {
+	if d.Start.IsZero() || !d.End.After(d.Start) || d.End.Sub(d.Start) > 24*time.Hour || d.SessionID != sessionID(d.TopicID, d.Start) {
+		return fmt.Errorf("invalid study block deferral")
+	}
+	if d.Reason != "missed" && d.Reason != "reschedule" {
+		return fmt.Errorf("deferral reason must be missed or reschedule")
+	}
+	return nil
 }

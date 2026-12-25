@@ -72,6 +72,11 @@ func Schedule(state State, now time.Time) (Plan, error) {
 	for _, b := range state.Busy {
 		busy = append(busy, interval{b.Start.Add(-buffer), b.End.Add(buffer)})
 	}
+	// A deferred block stays unavailable, without the appointment buffer.
+	// Its study minutes remain in the backlog and can move to other times.
+	for _, d := range state.Deferrals {
+		busy = append(busy, interval{d.Start, d.End})
+	}
 	busy = mergeIntervals(busy)
 	completedPerDay := map[string]int{}
 	for _, log := range state.Log {

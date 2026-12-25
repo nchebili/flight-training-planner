@@ -29,6 +29,7 @@ func New(store *planner.FileStore, clock func() time.Time) http.Handler {
 	mux.HandleFunc("PUT /api/state", a.putState)
 	mux.HandleFunc("GET /api/plan", a.getPlan)
 	mux.HandleFunc("POST /api/log", a.logStudy)
+	mux.HandleFunc("POST /api/deferrals", a.deferSession)
 	return mux
 }
 
@@ -115,6 +116,57 @@ func (a *API) logStudy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (a *API) deferSession(w http.ResponseWriter, r *http.Request) {
+	var record planner.Deferral
+	if !decodeJSON(w, r, &record) {
+		return
+	}
+	if err := record.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	now := a.now()
+	if record.Reason == "missed" && record.Start.After(now) {
+		writeError(w, http.StatusBadRequest, "a future study block cannot be marked missed")
+		return
+	}
+	updated, err := a.store.Update(func(state *planner.State) error {
+		for _, existing := range state.Deferrals {
+			if existing.SessionID == record.SessionID {
+				if existing.TopicID == record.TopicID && existing.Start.Equal(record.Start) &&
+					existing.End.Equal(record.End) && existing.Reason == record.Reason {
+					return nil
+				}
+				return errConflict
+			}
+		}
+		state.Deferrals = append(state.Deferrals, record)
+		if err := state.Validate(); err != nil {
+			return invalidRecord{err.Error()}
+		}
+		return nil
+	})
+	if errors.Is(err, errConflict) {
+		writeError(w, http.StatusConflict, "study block already deferred")
+		return
+	}
+	var bad invalidRecord
+	if errors.As(err, &bad) {
+		writeError(w, http.StatusBadRequest, bad.Error())
+		return
+	}
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	plan, err := planner.Schedule(updated, now)
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dest any) bool {
