@@ -23,3 +23,14 @@ The API listens on `127.0.0.1:8080` by default. Set `PLANNER_ADDR` to change the
 - A simple dashboard and read-only calendar integration
 
 The planner is for personal study organization, not flight scheduling, flight instruction, or operational decisions. Use your instructor's syllabus and requirements.
+
+### Google Calendar availability
+
+`POST /api/calendar/google` takes JSON with `accessToken` (a temporary
+Google OAuth access token with read-only free/busy access) and `calendarIds`
+(an array, e.g. `["primary"]`). It reads availability for the configured
+planning horizon and returns the revised plan. It never writes to Google or
+stores the access token. Imported Google busy blocks are replaced only after an
+entire successful refresh; manually entered busy blocks and study progress are
+preserved. The local API has no authentication; do not expose it publicly.
+OAuth consent and obtaining a token are not yet handled by the dashboard.

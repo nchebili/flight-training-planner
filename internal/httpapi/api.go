@@ -7,20 +7,28 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/nchebili/flight-training-planner/internal/calendar"
 	"github.com/nchebili/flight-training-planner/internal/planner"
 )
 
 const maxBodyBytes = 16 << 20
 
 type API struct {
-	store *planner.FileStore
-	now   func() time.Time
+	store      *planner.FileStore
+	now        func() time.Time
+	calendar   calendar.FreeBusyProvider
+	calendarMu sync.Mutex
 }
 
 func New(store *planner.FileStore, clock func() time.Time) http.Handler {
-	a := &API{store: store, now: clock}
+	return NewWithCalendar(store, clock, calendar.NewGoogle())
+}
+
+func NewWithCalendar(store *planner.FileStore, clock func() time.Time, provider calendar.FreeBusyProvider) http.Handler {
+	a := &API{store: store, now: clock, calendar: provider}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -30,6 +38,7 @@ func New(store *planner.FileStore, clock func() time.Time) http.Handler {
 	mux.HandleFunc("GET /api/plan", a.getPlan)
 	mux.HandleFunc("POST /api/log", a.logStudy)
 	mux.HandleFunc("POST /api/deferrals", a.deferSession)
+	mux.HandleFunc("POST /api/calendar/google", a.syncGoogleCalendar)
 	return mux
 }
 
