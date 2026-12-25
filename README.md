@@ -70,3 +70,14 @@ imports remain explicit local operations. Only the derived study plan is
 recorded in Temporal history. Keep this dev server local, since even derived
 plans can reveal personal study schedules. The SDK's time-skipping tests check
 signal-triggered replanning, timers and failure recovery.
+
+To exercise a real local Temporal server and worker in an integration test:
+
+```sh
+PLANNER_TEMPORAL_INTEGRATION=1 go test ./internal/replan -run TestLocalTemporalIntegration -v
+```
+
+The opt-in test uses the SDK's local dev server (which downloads a compatible
+Temporal CLI if necessary), saves fictional study data, sends a workflow signal,
+waits for the revised plan, and stops the worker and server. Set
+`TEMPORAL_CLI` to use an existing CLI executable.
