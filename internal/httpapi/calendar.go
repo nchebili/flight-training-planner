@@ -80,6 +80,7 @@ func (a *API) syncGoogleCalendar(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
+	a.changed()
 	plan, err := planner.Schedule(updated, now)
 	if err != nil {
 		storageError(w, err)
@@ -152,6 +153,7 @@ func (a *API) importICS(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
+	a.changed()
 	plan, err := planner.Schedule(updated, now)
 	if err != nil {
 		storageError(w, err)

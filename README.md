@@ -6,7 +6,7 @@ This is a work in progress.
 
 ## Local development
 
-Requires Go 1.25 or newer.
+Requires Go 1.26 or newer.
 
 ```sh
 go run ./cmd/server
@@ -17,10 +17,8 @@ The API listens on `127.0.0.1:8080` by default. Set `PLANNER_ADDR` to change the
 
 ## Next steps
 
-- Study topics and completion tracking
-- Schedule generation based on weekly availability and calendar conflicts
-- Replanning after missed or canceled sessions
-- A simple dashboard and read-only calendar integration
+- A simple dashboard for topic, progress and availability editing
+- Verify the local Temporal setup end to end
 
 The planner is for personal study organization, not flight scheduling, flight instruction, or operational decisions. Use your instructor's syllabus and requirements.
 
@@ -43,3 +41,32 @@ EXDATE/RDATE, individual amendments and cancellations. It uses IANA timezones
 (or the planner timezone for floating times), and rejects unsupported recurrence
 ranges, custom timezone identifiers and invalid files without clearing existing
 availability. Only busy timestamps are saved, not event titles or attendees.
+
+### Durable replanning (optional Temporal mode)
+
+The normal API runs without Temporal. To try background replanning locally,
+install the [Temporal CLI](https://docs.temporal.io/cli) and run these in separate
+terminals from the project root:
+
+```sh
+temporal server start-dev
+go run ./cmd/planner-worker
+PLANNER_TEMPORAL=1 go run ./cmd/server
+```
+
+Use the same `PLANNER_STATE` file for the worker and HTTP server. The API is
+the only writer. Whenever a state change, calendar import, or deferral is
+saved, the API signals a long-running workflow to recompute the plan. A durable
+30-minute timer also refreshes from the latest local snapshot; activity retries
+retain the last good plan on error. Workflow history is bounded with
+Continue-As-New. Query the latest background plan using:
+
+```sh
+temporal workflow query --workflow-id flight-study-replan --type latest-plan
+```
+
+The workflow does not store or refresh OAuth credentials; Google and file
+imports remain explicit local operations. Only the derived study plan is
+recorded in Temporal history. Keep this dev server local, since even derived
+plans can reveal personal study schedules. The SDK's time-skipping tests check
+signal-triggered replanning, timers and failure recovery.

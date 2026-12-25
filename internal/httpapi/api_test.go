@@ -2,9 +2,12 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -101,4 +104,29 @@ func TestDeferSessionAPI(t *testing.T) {
 	request(t, h, "POST", "/api/deferrals", d, http.StatusOK)
 	d.SessionID = "invalid"
 	request(t, h, "POST", "/api/deferrals", d, http.StatusBadRequest)
+}
+
+func TestNotifyOnlyAfterSuccessfulMutation(t *testing.T) {
+	store, err := planner.OpenFileStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	h := NewConfigured(store, func() time.Time { return time.Now() }, nil, func(context.Context) error {
+		calls++
+		return errors.New("background unavailable")
+	})
+	s := planner.DefaultState()
+	s.Preferences.Timezone = "bad"
+	request(t, h, "PUT", "/api/state", s, http.StatusBadRequest)
+	if calls != 0 {
+		t.Fatal("invalid mutation triggered notifier")
+	}
+	s = planner.DefaultState()
+	s.Topics = []planner.Topic{{ID: "x", Title: "Weather", Minutes: 30}}
+	request(t, h, "PUT", "/api/state", s, http.StatusOK)
+	saved, err := store.Load()
+	if calls != 1 || err != nil || len(saved.Topics) != 1 {
+		t.Fatalf("notification failure affected saved state: %d, %+v, %v", calls, saved, err)
+	}
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,6 +22,7 @@ type API struct {
 	now        func() time.Time
 	calendar   calendar.FreeBusyProvider
 	calendarMu sync.Mutex
+	notify     func(context.Context) error
 }
 
 func New(store *planner.FileStore, clock func() time.Time) http.Handler {
@@ -28,7 +30,12 @@ func New(store *planner.FileStore, clock func() time.Time) http.Handler {
 }
 
 func NewWithCalendar(store *planner.FileStore, clock func() time.Time, provider calendar.FreeBusyProvider) http.Handler {
-	a := &API{store: store, now: clock, calendar: provider}
+	return NewConfigured(store, clock, provider, nil)
+}
+
+// NewConfigured adds an optional durable-replan notifier after committed writes.
+func NewConfigured(store *planner.FileStore, clock func() time.Time, provider calendar.FreeBusyProvider, notify func(context.Context) error) http.Handler {
+	a := &API{store: store, now: clock, calendar: provider, notify: notify}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -65,6 +72,7 @@ func (a *API) putState(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
+	a.changed()
 	writeJSON(w, http.StatusOK, state)
 }
 
@@ -125,6 +133,7 @@ func (a *API) logStudy(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
+	a.changed()
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -171,6 +180,7 @@ func (a *API) deferSession(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
+	a.changed()
 	plan, err := planner.Schedule(updated, now)
 	if err != nil {
 		storageError(w, err)
@@ -221,4 +231,17 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// A notifier failure must not roll back or misreport a successful state write.
+// A running workflow's timer will read the latest on-disk state on its next tick.
+func (a *API) changed() {
+	if a.notify == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := a.notify(ctx); err != nil {
+		log.Print("background replan notification failed; local plan remains available")
+	}
 }
