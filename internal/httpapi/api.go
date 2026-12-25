@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"mime"
@@ -37,6 +39,7 @@ func NewWithCalendar(store *planner.FileStore, clock func() time.Time, provider 
 func NewConfigured(store *planner.FileStore, clock func() time.Time, provider calendar.FreeBusyProvider, notify func(context.Context) error) http.Handler {
 	a := &API{store: store, now: clock, calendar: provider, notify: notify}
 	mux := http.NewServeMux()
+	registerDashboard(mux)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -56,6 +59,7 @@ func (a *API) getState(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
+	w.Header().Set("ETag", stateTag(state))
 	writeJSON(w, http.StatusOK, state)
 }
 
@@ -68,7 +72,18 @@ func (a *API) putState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := a.store.Replace(state); err != nil {
+	_, err := a.store.Update(func(current *planner.State) error {
+		if expected := r.Header.Get("If-Match"); expected != "" && expected != stateTag(*current) {
+			return errStaleState
+		}
+		*current = state
+		return nil
+	})
+	if errors.Is(err, errStaleState) {
+		writeError(w, http.StatusPreconditionFailed, "planner changed since you opened it; reload before saving")
+		return
+	}
+	if err != nil {
 		storageError(w, err)
 		return
 	}
@@ -88,6 +103,13 @@ func (a *API) getPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, plan)
+}
+
+var errStaleState = errors.New("stale planner state")
+
+func stateTag(state planner.State) string {
+	data, _ := json.Marshal(state)
+	return fmt.Sprintf("\"%x\"", sha256.Sum256(data))
 }
 
 var errConflict = errors.New("study record already exists")

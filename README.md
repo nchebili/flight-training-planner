@@ -81,3 +81,19 @@ The opt-in test uses the SDK's local dev server (which downloads a compatible
 Temporal CLI if necessary), saves fictional study data, sends a workflow signal,
 waits for the revised plan, and stops the worker and server. Set
 `TEMPORAL_CLI` to use an existing CLI executable.
+
+## Browser dashboard
+
+Start the server with `go run ./cmd/server`, then open
+`http://127.0.0.1:8080/` in your browser. No frontend build is needed.
+Add your own study topics (or try the fictional sample syllabus), choose
+weekly study windows and a timezone, and import a calendar file or manually
+block off busy hours. Log actual study minutes or move a planned block;
+the schedule recalculates after each change. Calendar and study data are
+stored locally, not sent to a hosted service.
+
+The calendar importer replaces the previous snapshot of that source.
+Re-import if your schedule changes or you change the planning horizon.
+Manual date/time fields use your browser's timezone; study windows use the
+explicit planner timezone. A stale dashboard edit is rejected rather than
+overwriting newer progress. Refresh the plan before retrying.

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flight training planner</title>
+<link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">↗</span><div><b>Flight training planner</b><small>My ground study</small></div></div>
+  <span class="local">Local workspace</span>
+</header>
+<main>
+<section class="intro"><div><p class="eyebrow">TRAINING / STUDY PLAN</p><h1>Make time to fly.</h1><p>Fit ground study around the rest of your life.</p></div><button id="refresh" class="secondary">Refresh plan</button></section>
+<div id="status" role="status" aria-live="polite"></div>
+<section class="stats" aria-label="Study overview">
+  <article><span>Progress</span><strong id="progress">—</strong><progress id="meter" value="0" max="100"></progress></article>
+  <article><span>Time remaining</span><strong id="remaining">—</strong><small>Across your study topics</small></article>
+  <article><span>Scheduled</span><strong id="scheduled">—</strong><small id="horizon">Upcoming study</small></article>
+</section>
+<div class="layout">
+<section class="panel plan"><div class="section-title"><div><h2>Upcoming sessions</h2><p id="zone"></p></div><button id="sample" class="secondary" hidden>Try sample topics</button></div>
+<div id="sessions"></div>
+<details id="backlog-detail"><summary>Unscheduled study <span id="backlog-count" class="badge">0</span></summary><div id="backlog"></div></details>
+</section>
+<section class="panel"><div class="section-title"><div><h2>Study topics</h2><p>Set your own syllabus and priorities.</p></div></div>
+<div id="topics"></div>
+<form id="topic-form">
+<h3 id="topic-heading">Add a topic</h3>
+<label>Topic name<input id="title" required maxlength="300" placeholder="Weather theory"></label>
+<div class="row"><label>Estimated minutes<input id="estimate" type="number" min="1" max="100000" value="90" required></label><label>Priority<select id="priority"><option value="1">Normal</option><option value="0">Low</option><option value="2">High</option><option value="3">Urgent</option></select></label></div>
+<label>Target date (optional)<input type="date" id="target"></label>
+<label>Prerequisites (optional)<select id="prereqs" multiple size="3" aria-describedby="prereq-hint"></select></label><small id="prereq-hint">Select any topics to finish first.</small>
+<div class="actions"><button type="submit">Save topic</button><button type="button" class="secondary" id="cancel-edit" hidden>Cancel</button></div>
+</form>
+<form id="log-form"><h3>Log study time</h3><label>Topic<select id="log-topic" required></select></label><label>Minutes studied<input id="log-minutes" type="number" min="1" max="1440" value="30" required></label><button type="submit">Log minutes now</button></form>
+</section>
+<section class="panel availability"><h2>Availability</h2><p>Weekly windows in your chosen study timezone.</p>
+<form id="settings-form">
+<label>Study timezone (IANA)<input id="timezone" required placeholder="America/New_York"></label>
+<div class="row"><label>Daily limit (min)<input type="number" min="1" max="1440" id="dailyMaxMinutes" required></label><label>Block (min)<input type="number" min="1" max="1440" id="blockMinutes" required></label></div>
+<div class="row"><label>Minimum block (min)<input type="number" min="1" max="1440" id="minBlockMinutes" required></label><label>Calendar buffer (min)<input type="number" min="0" max="120" id="bufferMinutes" required></label></div>
+<label>Planning horizon (days)<input type="number" min="1" max="90" id="horizonDays" required></label>
+<h3>Weekly study hours</h3><div id="windows"></div><button type="button" class="secondary" id="add-window">+ Add window</button><div class="actions"><button type="submit">Save availability</button></div>
+</form>
+</section>
+<section class="panel"><h2>Calendar &amp; commitments</h2><p>Busy intervals block study time, without storing event titles.</p>
+<form id="busy-form"><h3>Block off time</h3><p class="hint" id="device-zone"></p><label>From<input id="busy-start" type="datetime-local" required></label><label>Until<input id="busy-end" type="datetime-local" required></label><button type="submit">Add busy interval</button></form>
+<div id="busy"></div>
+<form id="ics-form"><h3>Import calendar file</h3><label>.ics file<input id="ics" type="file" accept=".ics,text/calendar" required></label><p class="hint">Re-import to replace the previous calendar snapshot.</p><button type="submit">Import busy times</button></form>
+<details><summary>Google Calendar (advanced)</summary><form id="google-form"><label>Temporary OAuth access token<input id="token" type="password" autocomplete="off" required></label><label>Calendar IDs (comma-separated)<input id="calendar-ids" value="primary" required></label><p class="hint">Requires your own read-only free/busy token. It is not stored; no automatic login or refresh.</p><button type="submit">Refresh Google busy times</button></form></details>
+</section>
+</div>
+<footer>Personal study organizer · not flight instruction or operational advice.</footer>
+</main>
+</body>
+</html>
