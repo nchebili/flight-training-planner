@@ -119,3 +119,38 @@ reloading persisted progress, and rejecting a stale edit across two tabs.
 This checks client behavior, not screenshots
 or browser layout. The production dashboard still has no npm runtime or
 frontend build dependency.
+
+## Try a fictional week
+
+You don't need access to a real calendar to try the scheduling flow. The
+example generator creates a week's work appointments and two commitments
+that conflict with the default study hours. It can also generate a revised
+snapshot with the trip canceled.
+
+In a terminal, start a separate planner with an empty temporary state:
+
+```sh
+demo_dir=$(mktemp -d)
+PLANNER_STATE="$demo_dir/planner.json" go run ./cmd/server
+```
+
+In a second terminal, generate the two calendar snapshots (Python 3):
+
+```sh
+python3 examples/sample_calendar.py > /tmp/planner-week.ics
+python3 examples/sample_calendar.py --canceled > /tmp/planner-week-revised.ics
+```
+
+1. Open [the local dashboard](http://127.0.0.1:8080), click **Try sample topics**,
+   and set your study timezone under Availability.
+2. Import `planner-week.ics`. The next two days' normal study windows are
+   blocked, so the remaining study time moves to later openings. The example
+   contains floating local times, interpreted in your chosen study timezone.
+3. Log 30 minutes of actual study and import `planner-week-revised.ics`.
+   The canceled trip frees its time slot, and your logged progress stays.
+4. Move an upcoming study block, then restore the time under
+   **Moved study blocks**. It becomes available for planning again.
+5. Refresh the page. Your progress and commitments are still there.
+
+This is a personal study planner, not a calendar or flight booking tool.
+The example uses fictional events, without connecting any account.
