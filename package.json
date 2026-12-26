@@ -1,0 +1,11 @@
+{
+  "name": "flight-training-planner",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/dashboard.test.mjs"
+  },
+  "engines": { "node": ">=24.15.0" },
+  "devDependencies": { "jsdom": "31.3.0" }
+}
