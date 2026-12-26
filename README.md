@@ -97,7 +97,9 @@ The calendar importer replaces the previous snapshot of that source.
 Re-import if your schedule changes or you change the planning horizon.
 Manual date/time fields use your browser's timezone; study windows use the
 explicit planner timezone. A stale dashboard edit is rejected rather than
-overwriting newer progress. Refresh the plan before retrying.
+overwriting newer progress. The dashboard loads the state and calculated plan
+from one snapshot. If a topic changes in another tab while its editor is open,
+cancel the old edit and reopen the updated topic before saving.
 
 ### Dashboard integration tests
 
@@ -111,6 +113,7 @@ npm test
 The test runs the shipped JavaScript in a DOM emulator against an isolated,
 real Go server. It exercises topic creation, availability changes, moving
 a planned session, logging study time, importing a fictional calendar, and
-reloading persisted progress. This checks client behavior, not screenshots
+reloading persisted progress, and rejecting a stale edit across two tabs.
+This checks client behavior, not screenshots
 or browser layout. The production dashboard still has no npm runtime or
 frontend build dependency.

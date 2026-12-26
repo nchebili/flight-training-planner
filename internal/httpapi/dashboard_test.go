@@ -64,3 +64,25 @@ func TestStaleDashboardWriteDoesNotLoseProgress(t *testing.T) {
 		t.Fatalf("valid conditional write: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestDashboardReturnsMatchingStateAndPlan(t *testing.T) {
+	h := testHandler(t)
+	state := planner.DefaultState()
+	state.Topics = []planner.Topic{{ID: "weather", Title: "Weather", Minutes: 60}}
+	request(t, h, "PUT", "/api/state", state, http.StatusOK)
+	request(t, h, "POST", "/api/log", planner.StudyLog{ID: "log", TopicID: "weather", Minutes: 45, StudiedAt: time.Date(2027, 1, 4, 15, 0, 0, 0, time.UTC)}, http.StatusOK)
+	w := request(t, h, "GET", "/api/dashboard", nil, http.StatusOK)
+	var result struct {
+		State planner.State
+		Plan  planner.Plan
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.State.Log) != 1 || len(result.Plan.Sessions) != 1 || result.Plan.Sessions[0].End.Sub(result.Plan.Sessions[0].Start) != 15*time.Minute {
+		t.Fatalf("snapshot and plan disagree: %+v", result)
+	}
+	if w.Header().Get("ETag") != stateTag(result.State) {
+		t.Fatal("snapshot tag does not match state")
+	}
+}

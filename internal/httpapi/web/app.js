@@ -13,7 +13,7 @@ const btn = (text, action, cls = "secondary") => {
   button.addEventListener("click", () => perform(action));
   return button;
 };
-let state, plan, etag, editing, working = false;
+let state, plan, etag, editing, originalTopic, working = false;
 const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const prefs = ["dailyMaxMinutes", "blockMinutes", "minBlockMinutes", "bufferMinutes", "horizonDays"];
 const minutes = (start, end) => Math.round((new Date(end) - new Date(start)) / 60000);
@@ -37,11 +37,14 @@ async function api(path, method = "GET", value, headers = {}) {
   return {result, tag: response.headers.get("ETag")};
 }
 async function load() {
-  const current = await api("/api/state");
-  state = current.result;
+  const current = await api("/api/dashboard");
+  state = current.result.state;
+  // A valid empty API state may serialize slices as null.
+  state.topics ??= [];
+  state.log ??= [];
+  state.busy ??= [];
   etag = current.tag;
-  const result = await api("/api/plan");
-  plan = result.result;
+  plan = current.result.plan;
   render();
 }
 async function perform(action) {
@@ -150,6 +153,7 @@ function renderTopics() {
 }
 function beginEdit(topic) {
   editing = topic.id;
+  originalTopic = JSON.stringify(topic);
   $("topic-heading").textContent = "Edit topic";
   $("title").value=topic.title; $("estimate").value=topic.minutes; $("priority").value=topic.priority;
   $("target").value=topic.targetDate || "";
@@ -158,7 +162,7 @@ function beginEdit(topic) {
   $("title").focus();
 }
 function resetTopic() {
-  editing=undefined; $("topic-form").reset();
+  editing=undefined; originalTopic=undefined; $("topic-form").reset();
   $("topic-heading").textContent="Add a topic"; $("cancel-edit").hidden=true;
   renderTopics();
 }
@@ -179,7 +183,9 @@ function addWindow(w={weekday:1,startMinute:1080,endMinute:1200}) {
   for (const [input,label,value] of [[start,"Study start",w.startMinute],[end,"Study end",w.endMinute]]) {
     input.required=true;input.placeholder="HH:MM"; input.setAttribute("aria-label",label); input.value=asTime(value);
   }
-  row.append(day,start,end,btn("×",()=>row.remove()));
+  const remove = btn("×",()=>row.remove());
+  remove.setAttribute("aria-label","Remove study window");
+  row.append(day,start,end,remove);
   $("windows").append(row);
 }
 function renderSettings() {
@@ -215,6 +221,9 @@ $("sample").addEventListener("click",()=>perform(async()=>{
   ]},"Added fictional sample syllabus.");
 }));
 submit("topic-form",async()=>{
+  if (editing && JSON.stringify(state.topics.find(t => t.id === editing)) !== originalTopic) {
+    throw new Error("This topic changed or was removed in another tab. Cancel editing and reopen the latest topic before saving.");
+  }
   const t={id:editing||crypto.randomUUID(),title:$("title").value.trim(),minutes:Number($("estimate").value),priority:Number($("priority").value),targetDate:$("target").value,prerequisites:[...$("prereqs").selectedOptions].map(o=>o.value)};
   const topics=editing?state.topics.map(old=>old.id===editing?t:old):[...state.topics,t];
   await replace({...state,topics},"Topic saved."); resetTopic();

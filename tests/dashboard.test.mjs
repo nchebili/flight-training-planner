@@ -106,4 +106,29 @@ test("dashboard edits topics, replans, and preserves actual progress", {timeout:
   second.window.eval(source);
   await waitFor(()=>second.window.document.getElementById("progress").textContent==="33%","dashboard reload");
   assert.match(await readFile(join(dir,"planner.json"),"utf8"),/Navigation basics/);
+
+  // Two tabs editing the same topic: refreshing shouldn't make an old
+  // unsaved draft eligible to overwrite the newly saved title.
+  const secondDoc=second.window.document;
+  $("topics").querySelector("button").click();
+  $("title").value="My outdated draft";
+  secondDoc.getElementById("topics").querySelector("button").click();
+  await Promise.resolve();
+  secondDoc.getElementById("title").value="Updated by other tab";
+  secondDoc.getElementById("topic-form").dispatchEvent(new second.window.Event("submit",{bubbles:true,cancelable:true}));
+  await waitFor(()=>secondDoc.getElementById("status").textContent==="Topic saved.","second tab save");
+  $("refresh").click();
+  await waitFor(()=>$("status").textContent==="Plan refreshed.","refresh during edit");
+  assert.equal($("title").value,"My outdated draft");
+  submit("topic-form");
+  await waitFor(()=>$("status").textContent.includes("changed or was removed"),"stale topic draft rejected");
+  assert.equal((await state()).topics[0].title,"Updated by other tab");
+  $("cancel-edit").click();
+  $("topics").querySelector("button").click();
+  await Promise.resolve();
+  $("title").value="Reviewed updated topic";
+  submit("topic-form");
+  await waitFor(()=>$("status").textContent==="Topic saved.","edit after reopening");
+  assert.equal((await state()).topics[0].title,"Reviewed updated topic");
+  assert.equal((await state()).log[0].minutes,30);
 });

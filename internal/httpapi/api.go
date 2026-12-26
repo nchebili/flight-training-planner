@@ -46,6 +46,7 @@ func NewConfigured(store *planner.FileStore, clock func() time.Time, provider ca
 	mux.HandleFunc("GET /api/state", a.getState)
 	mux.HandleFunc("PUT /api/state", a.putState)
 	mux.HandleFunc("GET /api/plan", a.getPlan)
+	mux.HandleFunc("GET /api/dashboard", a.getDashboard)
 	mux.HandleFunc("POST /api/log", a.logStudy)
 	mux.HandleFunc("POST /api/deferrals", a.deferSession)
 	mux.HandleFunc("POST /api/calendar/google", a.syncGoogleCalendar)
@@ -103,6 +104,26 @@ func (a *API) getPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, plan)
+}
+
+// getDashboard takes one snapshot so the progress, plan and edit tag agree,
+// even if another tab writes study progress while this request is running.
+func (a *API) getDashboard(w http.ResponseWriter, r *http.Request) {
+	state, err := a.store.Load()
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	plan, err := planner.Schedule(state, a.now())
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	w.Header().Set("ETag", stateTag(state))
+	writeJSON(w, http.StatusOK, struct {
+		State planner.State `json:"state"`
+		Plan  planner.Plan  `json:"plan"`
+	}{state, plan})
 }
 
 var errStaleState = errors.New("stale planner state")
