@@ -19,6 +19,9 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
+	if !httpapi.LoopbackAddress(addr) {
+		log.Fatal("PLANNER_ADDR must specify a loopback host and port")
+	}
 	path := os.Getenv("PLANNER_STATE")
 	if path == "" {
 		path = "data/planner.json"
@@ -49,7 +52,7 @@ func main() {
 	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           handler,
+		Handler:           httpapi.LocalOnly(handler),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      25 * time.Second,

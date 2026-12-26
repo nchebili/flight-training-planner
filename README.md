@@ -2,7 +2,7 @@
 
 A small project for fitting private pilot ground study around a full-time job, trips, and other commitments. The idea is to turn a list of remaining study topics and available calendar time into a schedule, without having to rearrange everything manually when plans change.
 
-This is a work in progress.
+A local-first application; no hosting or account is required.
 
 ## Local development
 
@@ -13,12 +13,13 @@ go run ./cmd/server
 go test ./...
 ```
 
-The API listens on `127.0.0.1:8080` by default. Set `PLANNER_ADDR` to change the address. The health check is `GET /health`.
+The API listens on `127.0.0.1:8080` by default. Set `PLANNER_ADDR` to another loopback address and port. Non-loopback listeners and cross-origin requests are rejected; the app has no public account authentication. The health check is `GET /health`.
 
-## Next steps
+## What is included
 
-- A simple dashboard for topic, progress and availability editing
-- Verify the local Temporal setup end to end
+- Go API and an embedded static dashboard
+- Calendar-aware scheduling, study progress, and deferred session recovery
+- Local calendar imports and optional durable Temporal replanning
 
 The planner is for personal study organization, not flight scheduling, flight instruction, or operational decisions. Use your instructor's syllabus and requirements.
 
@@ -97,3 +98,19 @@ Re-import if your schedule changes or you change the planning horizon.
 Manual date/time fields use your browser's timezone; study windows use the
 explicit planner timezone. A stale dashboard edit is rejected rather than
 overwriting newer progress. Refresh the plan before retrying.
+
+### Dashboard integration tests
+
+With Node 24.15+ and Go installed, run:
+
+```sh
+npm ci --ignore-scripts
+npm test
+```
+
+The test runs the shipped JavaScript in a DOM emulator against an isolated,
+real Go server. It exercises topic creation, availability changes, moving
+a planned session, logging study time, importing a fictional calendar, and
+reloading persisted progress. This checks client behavior, not screenshots
+or browser layout. The production dashboard still has no npm runtime or
+frontend build dependency.
