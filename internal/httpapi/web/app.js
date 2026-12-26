@@ -113,6 +113,7 @@ function render() {
     row.append(info, actions);
     list.append(row);
   }
+  renderDeferrals();
   if (!plan.sessions.length) list.append(el("p", state.topics.length ? "No study sessions fit the current availability." : "Add your first study topic to get started.", "empty"));
   $("backlog-count").textContent = plan.unscheduled.length;
   $("backlog").replaceChildren(...plan.unscheduled.map(t => el("p", topicTitle(t.topicId) + " · " + duration(t.minutes) + " — " + t.reason)));
@@ -120,6 +121,24 @@ function render() {
   renderTopics();
   renderSettings();
   renderBusy();
+}
+function renderDeferrals() {
+  const upcoming = (state.deferrals || []).filter(d => new Date(d.end) > new Date(plan.generatedAt));
+  $("deferred-count").textContent = upcoming.length;
+  $("deferred-detail").hidden = !upcoming.length;
+  const list = $("deferred");
+  list.replaceChildren();
+  const options = {weekday:"short", month:"short", day:"numeric", hour:"numeric", minute:"2-digit"};
+  for (const d of upcoming) {
+    const item = el("div", null, "item"), info = el("div");
+    info.append(el("strong", topicTitle(d.topicId)), el("span", format(d.start, options) + " – " + format(d.end, options), "meta"));
+    item.append(info, btn("Restore time", async () => {
+      await api("/api/deferrals/" + encodeURIComponent(d.sessionId), "DELETE");
+      await load();
+      notice("Study time restored; the plan has been recalculated.");
+    }));
+    list.append(item);
+  }
 }
 function renderTopics() {
   const list = $("topics");

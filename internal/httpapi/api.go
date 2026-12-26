@@ -49,6 +49,7 @@ func NewConfigured(store *planner.FileStore, clock func() time.Time, provider ca
 	mux.HandleFunc("GET /api/dashboard", a.getDashboard)
 	mux.HandleFunc("POST /api/log", a.logStudy)
 	mux.HandleFunc("POST /api/deferrals", a.deferSession)
+	mux.HandleFunc("DELETE /api/deferrals/{sessionID}", a.restoreSession)
 	mux.HandleFunc("POST /api/calendar/google", a.syncGoogleCalendar)
 	mux.HandleFunc("POST /api/calendar/ics", a.importICS)
 	return mux
@@ -225,6 +226,32 @@ func (a *API) deferSession(w http.ResponseWriter, r *http.Request) {
 	}
 	a.changed()
 	plan, err := planner.Schedule(updated, now)
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+
+// restoreSession releases only the selected study slot. It does not change
+// study progress, topic settings or other calendar commitments.
+func (a *API) restoreSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("sessionID")
+	updated, err := a.store.Update(func(state *planner.State) error {
+		for i, record := range state.Deferrals {
+			if record.SessionID == id {
+				state.Deferrals = append(state.Deferrals[:i], state.Deferrals[i+1:]...)
+				break
+			}
+		}
+		return nil // Repeating a successful restore is harmless.
+	})
+	if err != nil {
+		storageError(w, err)
+		return
+	}
+	a.changed()
+	plan, err := planner.Schedule(updated, a.now())
 	if err != nil {
 		storageError(w, err)
 		return

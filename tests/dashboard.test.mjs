@@ -77,6 +77,12 @@ test("dashboard edits topics, replans, and preserves actual progress", {timeout:
   await waitFor(()=>$("status").textContent.startsWith("Study block moved"),"move study block");
   const deferred=(await state()).deferrals;
   assert.equal(deferred[0].sessionId,before.sessions[0].id);
+  assert.equal($("deferred-detail").hidden,false);
+  assert.equal($("deferred-count").textContent,"1");
+  $("deferred").querySelector("button").click();
+  await waitFor(()=>$("status").textContent.startsWith("Study time restored"),"restore moved study block");
+  assert.equal($("deferred-detail").hidden,true);
+  assert.equal((await state()).deferrals?.length || 0,0);
 
   // Log time and ensure rendered progress and persistence reflect it.
   $("log-topic").value=topic.id;

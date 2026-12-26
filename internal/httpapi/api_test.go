@@ -102,6 +102,28 @@ func TestDeferSessionAPI(t *testing.T) {
 		t.Fatal("deferred block returned in new plan")
 	}
 	request(t, h, "POST", "/api/deferrals", d, http.StatusOK)
+	// Log progress and add another independent busy interval before undoing
+	// the move. A restore must not overwrite these newer changes.
+	record := planner.StudyLog{ID: "progress", TopicID: "weather", Minutes: 15, StudiedAt: time.Date(2027, 1, 4, 15, 0, 0, 0, time.UTC)}
+	request(t, h, "POST", "/api/log", record, http.StatusOK)
+	w = request(t, h, "GET", "/api/state", nil, http.StatusOK)
+	if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	state.Busy = []planner.BusyInterval{{Start: block.End.Add(48 * time.Hour), End: block.End.Add(49 * time.Hour), Source: "manual"}}
+	request(t, h, "PUT", "/api/state", state, http.StatusOK)
+	path := "/api/deferrals/" + d.SessionID
+	w = request(t, h, "DELETE", path, nil, http.StatusOK)
+	var restored planner.Plan
+	if err := json.Unmarshal(w.Body.Bytes(), &restored); err != nil || len(restored.Sessions) == 0 || !restored.Sessions[0].Start.Equal(block.Start) {
+		t.Fatalf("original time wasn't released: %+v, %v", restored, err)
+	}
+	request(t, h, "DELETE", path, nil, http.StatusOK)
+	w = request(t, h, "GET", "/api/state", nil, http.StatusOK)
+	state = planner.State{}
+	if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil || len(state.Deferrals) != 0 || len(state.Log) != 1 || len(state.Busy) != 1 {
+		t.Fatalf("restore modified unrelated state: %+v, %v", state, err)
+	}
 	d.SessionID = "invalid"
 	request(t, h, "POST", "/api/deferrals", d, http.StatusBadRequest)
 }

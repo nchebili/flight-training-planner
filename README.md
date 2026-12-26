@@ -90,7 +90,9 @@ Start the server with `go run ./cmd/server`, then open
 Add your own study topics (or try the fictional sample syllabus), choose
 weekly study windows and a timezone, and import a calendar file or manually
 block off busy hours. Log actual study minutes or move a planned block;
-the schedule recalculates after each change. Calendar and study data are
+the schedule recalculates after each change. If plans change again, use
+**Moved study blocks → Restore time** to release a previously deferred slot.
+Calendar and study data are
 stored locally, not sent to a hosted service.
 
 The calendar importer replaces the previous snapshot of that source.
@@ -112,7 +114,7 @@ npm test
 
 The test runs the shipped JavaScript in a DOM emulator against an isolated,
 real Go server. It exercises topic creation, availability changes, moving
-a planned session, logging study time, importing a fictional calendar, and
+and restoring a planned session, logging study time, importing a fictional calendar, and
 reloading persisted progress, and rejecting a stale edit across two tabs.
 This checks client behavior, not screenshots
 or browser layout. The production dashboard still has no npm runtime or
